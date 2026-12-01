@@ -1,0 +1,8 @@
+data/
+runs/
+*.trec
+__pycache__/
+.venv/
+.idea/
+.vscode/
+/bin/
