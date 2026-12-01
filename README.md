@@ -5,6 +5,11 @@ measured on MS MARCO and scaled to 10M+ passages.
 
 > Status: Phase 1 — correctness on an evaluation subset.
 
+## Objectives and end product
+
+See [docs/PROJECT.md](docs/PROJECT.md): why this exists, learning and career objectives,
+the deliverables, success criteria, and non-goals.
+
 ## Results
 
 See [docs/EXPERIMENTS.md](docs/EXPERIMENTS.md). Headline numbers will be summarized here as each phase completes.
