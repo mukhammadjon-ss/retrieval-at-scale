@@ -1,0 +1,11 @@
+# sqlc.yaml (repo root)
+version: "2"
+sql:
+  - engine: postgresql
+    schema: internal/jobs/schema.sql
+    queries: internal/jobs/queries.sql
+    gen:
+      go:
+        package: db
+        out: internal/jobs/db
+        sql_package: database/sql   # or pgx/v5
