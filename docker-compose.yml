@@ -1,5 +1,17 @@
 # Phase 1 local stack. Image versions are pinned; bump deliberately and note it in EXPERIMENTS.md.
 services:
+  # Phase 2: job queue / pipeline state store (internal/jobs).
+  postgres:
+    image: postgres:16
+    environment:
+      - POSTGRES_PASSWORD=postgres
+    ports: ["5432:5432"]
+    volumes: [postgres-data:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 2s
+      retries: 30
+
   opensearch:
     image: opensearchproject/opensearch:2.17.0
     environment:
@@ -29,6 +41,7 @@ services:
     volumes: [hf-cache:/data]
 
 volumes:
+  postgres-data:
   opensearch-data:
   qdrant-data:
   hf-cache:

@@ -1,7 +1,14 @@
-.PHONY: test vet subset bm25-reference issues issues-dry-run
+.PHONY: test test-jobs vet subset bm25-reference issues issues-dry-run
 
 test:
 	go test ./...
+
+JOBS_TEST_DSN ?= postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable
+
+# Integration tests for internal/jobs (job queue spec). Needs Postgres.
+test-jobs:
+	docker compose up -d --wait postgres
+	JOBS_TEST_DSN='$(JOBS_TEST_DSN)' go test -tags integration -race -count=1 ./internal/jobs/...
 
 vet:
 	go vet ./...

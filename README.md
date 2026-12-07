@@ -42,6 +42,9 @@ make test
 ```
 cmd/ingest        Go: load corpus into OpenSearch + Qdrant
 cmd/query         Go: /search service and batch run-file writer
+cmd/plan, worker  Go: Phase 2 ingestion (planner + worker replicas)
+internal/jobs     Postgres job queue (leases, fencing, retries, graceful shutdown)
+internal/ingest   Batch planning and idempotent point IDs
 internal/fusion   Reciprocal rank fusion
 internal/retrieval Retriever interfaces and clients
 python/eval       Subset building, reference baselines, evaluation
