@@ -9,6 +9,7 @@ Uses only the GitHub REST API through the GitHub CLI (`gh api`), logged in:
 Safe to re-run: labels are updated in place, milestones are reused, and issues
 whose exact title already exists (open or closed) are skipped.
 """
+
 import argparse
 import json
 import re
@@ -19,11 +20,21 @@ from pathlib import Path
 BACKLOG = Path(__file__).resolve().parent.parent / "issues" / "backlog.md"
 
 LABEL_COLORS = {
-    "infra": "6e7781", "data": "1f6feb", "eval": "8250df", "baseline": "bf8700",
-    "go": "00add8", "retrieval": "2da44e", "models": "d1242f", "serving": "fb8500",
-    "docs": "57606a", "epic": "000000",
-    "phase-1": "c2e0c6", "phase-2": "bfdadc", "phase-3": "fef2c0",
-    "phase-4": "f9d0c4", "phase-5": "d4c5f9",
+    "infra": "6e7781",
+    "data": "1f6feb",
+    "eval": "8250df",
+    "baseline": "bf8700",
+    "go": "00add8",
+    "retrieval": "2da44e",
+    "models": "d1242f",
+    "serving": "fb8500",
+    "docs": "57606a",
+    "epic": "000000",
+    "phase-1": "c2e0c6",
+    "phase-2": "bfdadc",
+    "phase-3": "fef2c0",
+    "phase-4": "f9d0c4",
+    "phase-5": "d4c5f9",
 }
 
 
@@ -32,8 +43,9 @@ def api(method, path, payload=None, ok_codes=()):
     cmd = ["gh", "api", "-X", method, path, "-H", "Accept: application/vnd.github+json"]
     if payload is not None:
         cmd += ["--input", "-"]
-    res = subprocess.run(cmd, input=json.dumps(payload) if payload is not None else None,
-                         capture_output=True, text=True, check=False)
+    res = subprocess.run(
+        cmd, input=json.dumps(payload) if payload is not None else None, capture_output=True, text=True, check=False
+    )
     if res.returncode != 0:
         if any(f"HTTP {c}" in res.stderr or f'"status":"{c}"' in res.stdout for c in ok_codes):
             return None
@@ -64,12 +76,14 @@ def parse_backlog(text):
                 meta[m.group(1)] = m.group(2).strip()
             else:
                 body.append(line)
-        issues.append({
-            "title": title,
-            "labels": [x.strip() for x in meta.get("labels", "").split(",") if x.strip()],
-            "milestone": meta.get("milestone"),
-            "body": "\n".join(body).strip(),
-        })
+        issues.append(
+            {
+                "title": title,
+                "labels": [x.strip() for x in meta.get("labels", "").split(",") if x.strip()],
+                "milestone": meta.get("milestone"),
+                "body": "\n".join(body).strip(),
+            }
+        )
     return issues
 
 
