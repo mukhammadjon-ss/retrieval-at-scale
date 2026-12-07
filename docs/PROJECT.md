@@ -34,7 +34,7 @@ When the project is complete, the repository contains:
 | Deliverable | Description |
 |---|---|
 | **Search service** | A Go service exposing `POST /search` (bm25 / dense / hybrid, optional reranking) with per-stage timings, deployable with one `docker compose up`. |
-| **Ingestion pipeline** | Kafka-based, resumable, idempotent pipeline that loads 8.8M+ passages, with documented throughput and cost. |
+| **Ingestion pipeline** | Postgres job-queue-based, resumable, idempotent pipeline (N worker replicas) that loads 8.8M+ passages, with documented throughput and cost. |
 | **Evaluation suite** | Reproducible evaluation: subset builder, run files, metrics, significance tests, and a reference baseline gate. |
 | **Results report** | `docs/EXPERIMENTS.md` + README summary: quality table, scale table (1M / 5M / 8.8M+), latency under load, and the key charts (recall vs latency, quality vs rerank depth, memory vs quantization). |
 | **Design record** | `docs/ARCHITECTURE.md` with every major decision, its reason, and what the data later showed. |

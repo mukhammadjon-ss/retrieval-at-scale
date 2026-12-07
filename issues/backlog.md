@@ -194,14 +194,175 @@ milestone: M4 · Phase 1 write-up
 
 **Done when:** a stranger can understand the results in 2 minutes from the README.
 
+<!-- ===================== Phase 2: job queue + ingestion ===================== -->
+
+## Job queue: schema + idempotent enqueue
+labels: go, jobs, phase-2
+milestone: Phase 2 · Ingestion at scale
+
+**Goal:** a jobs table where creating the same job twice, even from 30 replicas at once, yields exactly one job.
+
+- [ ] Design `internal/jobs/schema.sql` (idempotent; unqualified table names); write the decisions in ARCHITECTURE.md
+- [ ] `Enqueue` / `EnqueueTx` with `INSERT ... ON CONFLICT (dedupe_key) DO NOTHING` and returning the existing ID on conflict
+- [ ] `Get`, `Stats`
+- [ ] Think through: why does `ON CONFLICT DO NOTHING ... RETURNING` return no row on conflict, and how do you get the ID then?
+
+**Done when:** `TestEnqueue*`, `TestGetUnknownIsErrNotFound`, `TestStatsCountsByStatus` pass (`make test-jobs`).
+
+## Job queue: claim with SKIP LOCKED + leases
+labels: go, jobs, phase-2
+milestone: Phase 2 · Ingestion at scale
+
+**Goal:** many workers poll one table and never receive the same job; a crashed worker's job comes back.
+
+- [ ] `Claim`: one `UPDATE ... WHERE id IN (SELECT ... FOR UPDATE SKIP LOCKED) RETURNING *`
+- [ ] Claimable = pending and due, or running with an expired lease; and attempts left
+- [ ] Order by `run_at, id`; respect `limit`
+- [ ] `EXPLAIN ANALYZE` the claim query with 10K jobs; confirm it uses your partial index; paste the plan in EXPERIMENTS.md
+- [ ] Write down: what happens without `SKIP LOCKED`? With `FOR UPDATE` but no `SKIP LOCKED`? With only `SELECT` then `UPDATE`?
+
+**Done when:** `TestClaim*` pass, including `TestClaimConcurrentNeverDoubleClaims` under `-race`.
+
+## Job queue: complete/fail with fencing, retries, dead-letter
+labels: go, jobs, phase-2
+milestone: Phase 2 · Ingestion at scale
+
+**Goal:** late results from zombie workers are rejected; failures retry with backoff; hopeless jobs park as `failed`.
+
+- [ ] `Backoff`: exponential, capped, jittered, overflow-safe
+- [ ] `Complete` / `Fail` fenced on `(id, attempt, status='running')`; return `ErrLostLease` when 0 rows match
+- [ ] `Fail`: retry with `run_at = now() + backoff`, or `failed` when attempts are exhausted or the error is `Permanent`
+- [ ] `ReapExhausted` for workers that died on their last attempt
+
+**Done when:** `TestBackoff*`, `TestCompleteMarksDone`, `TestFencingRejectsZombieWorker`, `TestFail*`, `TestPermanentErrorSkipsRetries`, `TestReapExhaustedParksDeadLastAttempts` pass.
+
+## Worker runtime: concurrency, heartbeats, graceful shutdown
+labels: go, jobs, phase-2
+milestone: Phase 2 · Ingestion at scale
+
+**Goal:** `jobs.Run` is a worker you can deploy N times and roll without losing or double-charging work.
+
+- [ ] `Release` and `Heartbeat` primitives (fenced)
+- [ ] Bounded concurrency; claim only free slots; poll interval when idle
+- [ ] Per-job heartbeat goroutine; on `ErrLostLease` cancel that handler's ctx
+- [ ] Panic recovery → `Fail`
+- [ ] On ctx cancel: stop claiming → drain up to `DrainTimeout` → cancel + `Release` the rest → return
+- [ ] Wire SIGTERM/SIGINT with `signal.NotifyContext` in `cmd/worker`
+
+**Done when:** `TestReleaseDoesNotConsumeAttempt`, `TestHeartbeatExtendsLease`, `TestRun*` pass.
+
+## Chaos test: crashes never lose or duplicate work
+labels: go, jobs, phase-2
+milestone: Phase 2 · Ingestion at scale
+
+**Goal:** prove the core invariant: under random crashes every job ends `done` and idempotent effects apply once per job.
+
+- [ ] Make `TestChaosEveryJobDoneEffectsExactlyOnce` pass 20 times in a row (`-count=20`)
+- [ ] Explain in ARCHITECTURE.md why delivery is at-least-once and where idempotency comes from
+
+**Done when:** the chaos test is green and stable.
+
+## Ingest planner: corpus → batch jobs
+labels: go, phase-2
+milestone: Phase 2 · Ingestion at scale
+
+**Goal:** `cmd/plan` turns a corpus into ~8.8K batch jobs; re-running it is a no-op.
+
+- [ ] `ingest.PlanBatches`, `ingest.DedupeKey` (spec: `internal/ingest/plan_test.go`)
+- [ ] `cmd/plan`: count lines, enqueue one job per range with `BatchPayload`
+- [ ] Run the planner from 3 shells at once: job count must equal the batch count
+- [ ] A new `-run-id` (e.g. a new embedding model) re-ingests into a new collection
+
+**Done when:** plan tests pass; concurrent planners create each batch exactly once.
+
+## Embed worker: claim → embed → idempotent upsert
+labels: go, phase-2, models
+milestone: Phase 2 · Ingestion at scale
+
+**Goal:** `cmd/worker` processes batches end to end; reprocessing a batch overwrites, never duplicates.
+
+- [ ] `ingest.PointID` (spec in `plan_test.go`)
+- [ ] Handler: read the line range → TEI embed (sub-batches) → Qdrant upsert by point ID → OpenSearch bulk index by `_id`
+- [ ] Classify errors: TEI 429/503 and timeouts → retry; malformed JSONL line → `jobs.Permanent`
+- [ ] Pass the job ctx to every HTTP call so lease loss / shutdown cancels in-flight requests
+- [ ] Reuse the Phase 1 TEI / Qdrant / OpenSearch clients rather than duplicating them
+
+**Done when:** a 100K-passage run with 3 workers ends with Qdrant and OpenSearch counts exactly 100K.
+
+## Pipeline observability: progress, throughput, queue depth
+labels: go, phase-2, serving
+milestone: Phase 2 · Ingestion at scale
+
+**Goal:** see a run's health while it runs.
+
+- [ ] Prometheus `/metrics` on each worker: jobs claimed/completed/failed/released, handler duration, passages/s, lease losses
+- [ ] Queue depth by status from `Stats` (exported by one worker or a tiny exporter)
+- [ ] Prometheus + Grafana in docker compose; one dashboard JSON committed
+
+**Done when:** a screenshot of the dashboard during a run is in EXPERIMENTS.md.
+
+## Kill test: SIGKILL and rolling restarts during a 1M-passage run
+labels: phase-2, eval
+milestone: Phase 2 · Ingestion at scale
+
+**Goal:** success criterion #4 in PROJECT.md, proven on the real pipeline.
+
+- [ ] Script: run 4 workers; every 30s `docker kill` (SIGKILL) a random one and start a replacement
+- [ ] Second script: rolling restart with SIGTERM (graceful) every 30s
+- [ ] After each run: index counts = corpus size, 0 jobs `failed`, 0 jobs stuck `running`
+- [ ] Record re-processed batches (attempt > 1) and the time lost to lease expiry vs graceful release
+
+**Done when:** both scripts end with exact counts; numbers recorded in EXPERIMENTS.md.
+
+## Job table hygiene at scale
+labels: phase-2, jobs
+milestone: Phase 2 · Ingestion at scale
+
+**Goal:** know what a busy jobs table does to Postgres.
+
+- [ ] Stress test: 1M tiny jobs through the queue; watch dead tuples (`pg_stat_user_tables`), table/index size, claim latency
+- [ ] Tune autovacuum for the jobs table; compare before/after
+- [ ] Decide what happens to `done` rows (delete in batches, or partition by time and drop)
+- [ ] Measure connection count with N workers; decide on pool sizes / PgBouncer
+
+**Done when:** findings + chosen settings written in EXPERIMENTS.md and ARCHITECTURE.md.
+
+## Full-corpus ingestion: 8.8M passages, throughput and cost
+labels: phase-2, eval, models
+milestone: Phase 2 · Ingestion at scale
+
+**Goal:** success criteria #3 and #6.
+
+- [ ] Rent a GPU box; TEI GPU image; find the worker count / batch size where GPU utilization plateaus
+- [ ] Ingest the full corpus; record wall time, passages/s, GPU hours, cost per 1M passages
+- [ ] Spot-check: Phase 1 eval queries return the same top results on the full index
+
+**Done when:** scale table row (8.8M) in EXPERIMENTS.md and README.
+
+## (Optional) Kafka variant: compare with the Postgres queue
+labels: phase-2, eval
+milestone: Phase 2 · Ingestion at scale
+
+**Goal:** an informed answer to "why not Kafka?"
+
+- [ ] Producer → topic (partitioned) → consumer group; commit offsets only after upsert
+- [ ] Same kill test; compare duplicates, recovery time, throughput, operational effort
+- [ ] Write the comparison in ARCHITECTURE.md (ADR #6 follow-up)
+
+**Done when:** comparison table written.
+
 <!-- ===================== Future phases (epics) ===================== -->
 
-## [Epic] Phase 2 — Kafka ingestion pipeline to 8.8M passages
+## [Epic] Phase 2 — Postgres job-queue ingestion pipeline to 8.8M passages
 labels: epic, phase-2
 milestone: Phase 2 · Ingestion at scale
 
-Producer → Kafka → embed workers → upsert. Per-partition checkpoints, idempotent upserts, dead-letter topic.
-Measure throughput, GPU utilization, and cost per 1M passages. Break into issues when Phase 1 is done.
+Planner → Postgres job queue (~8.8K batch jobs) → N worker replicas (claim → embed → upsert).
+Leases, heartbeats, fencing, retries with backoff, dead-letter status, graceful shutdown, idempotent upserts
+keyed by passage ID. Measure throughput, GPU utilization, and cost per 1M passages.
+Why Postgres instead of Kafka: see ADR #6 in docs/ARCHITECTURE.md. Kafka stays as an optional comparison.
+
+Specs are in code: `internal/jobs` (stubs + tests; `make test-jobs`) and `internal/ingest`.
 
 ## [Epic] Phase 3 — Index at scale: quantization, HNSW tuning, sharding
 labels: epic, phase-3

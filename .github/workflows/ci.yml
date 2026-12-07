@@ -11,6 +11,24 @@ jobs:
       - run: go vet ./...
       - run: go test ./...
 
+  jobs-integration:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env: { POSTGRES_PASSWORD: postgres }
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 2s --health-retries 30
+    env:
+      JOBS_TEST_DSN: postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version-file: go.mod }
+      - run: go vet -tags integration ./...
+      - run: go test -tags integration -race -count=1 ./internal/jobs/...
+
   python:
     runs-on: ubuntu-latest
     steps:

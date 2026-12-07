@@ -10,7 +10,7 @@ The project is organized in phases. Each phase must produce numbers before the n
 | Phase | Scope | Output |
 |---|---|---|
 | 1. Correctness | 100K–500K-passage evaluation subset, BM25 / dense / hybrid / rerank | Quality table (MRR@10, R@100, R@1000, nDCG@10) |
-| 2. Ingestion at scale | Kafka pipeline, batched GPU embedding, resumable | Throughput + cost per 1M passages |
+| 2. Ingestion at scale | Postgres job queue + N worker replicas, batched GPU embedding, resumable | Throughput + cost per 1M passages |
 | 3. Index at scale | Quantization (fp32/int8/binary), HNSW tuning, sharding | Memory / recall / latency curves |
 | 4. Serving under load | Go query service, k6 load tests, reranker optimization | p50/p99 latency under concurrency |
 | 5. Extensions | Multilingual (Uzbek/Russian), LLM answer generation | Bonus chapters |
@@ -117,12 +117,15 @@ exact same code path is evaluated offline and served online.
 | 2 | RRF (k=60) as default fusion, implemented in Go | Rank-based, no score calibration needed | Phase 1 (weighted-sum comparison) |
 | 3 | TEI for model serving | Batching/GPU solved; focus stays on system design | Phase 4 |
 | 4 | Qdrant first, pgvector later | Learn one engine well, then compare | Phase 3 |
-| 5 | Kafka only from Phase 2 | Phase 1 is about correctness, not plumbing | Phase 2 |
+| 5 | Kafka only from Phase 2 | Phase 1 is about correctness, not plumbing | Superseded by #6 |
+| 6 | Phase 2 ingestion coordinates through a **Postgres job queue**, not Kafka | The corpus is finite batch work (~8.8K jobs of 1K passages), not a stream. A jobs table gives per-batch state, retries, a dead-letter status and progress in one queryable place, plus transactional enqueue. Building leases, fencing and graceful shutdown by hand is also a learning goal. | If ingestion becomes continuous (live updates), or after the optional Kafka comparison |
 
 ## Later-phase evolution
 
-- **Phase 2**: `cmd/ingest` splits into producer (reads corpus → Kafka) and workers (chunk → embed → upsert),
-  with per-partition checkpoints, idempotent upserts keyed by passage ID, dead-letter topic.
+- **Phase 2**: `cmd/plan` splits the corpus into batch jobs on a Postgres job queue (`internal/jobs`);
+  N `cmd/worker` replicas claim batches (`FOR UPDATE SKIP LOCKED` + leases + heartbeats), embed, and upsert
+  keyed by passage ID. Fenced completion, retries with backoff, `failed` status as the dead-letter queue,
+  graceful SIGTERM drain. Delivery is at-least-once; idempotent upserts make duplicates harmless.
 - **Phase 3**: memory math first (8.8M × 384 × 4B ≈ 13.5 GB raw; × 768 ≈ 27 GB), then quantization and
   HNSW `m` / `ef` sweeps, then 2–3 shard layout.
 - **Phase 4**: k6 load tests, reranker batching and depth tuning, caching, blue/green index swap for model upgrades.
