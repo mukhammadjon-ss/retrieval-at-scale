@@ -11,13 +11,15 @@ milestone: M1 · Data & baseline
 
 **Goal:** anyone can clone and run `docker compose up -d && make test`.
 
-- [ ] Go module builds, `go test ./...` passes
+- [ ] Go module builds and `go vet ./...` passes; `go test ./...` compiles
+  (spec tests for unimplemented issues are expected to fail until those issues are done)
 - [ ] Python env (`uv` or pip) with ir_datasets, ranx, pyserini
 - [ ] docker-compose: OpenSearch (security off), Qdrant, TEI embed, TEI rerank — all healthy
 - [ ] CI: go vet + go test + ruff
 - [ ] `.gitignore` covers `data/`, `runs/`, model caches
 
-**Done when:** fresh clone → green CI and all containers healthy.
+**Done when:** fresh clone → `go build ./... && go vet ./...` green, tests compile, and all containers healthy
+(Apple Silicon: TEI images are amd64-only; use `platform: linux/amd64` or run TEI natively with Metal).
 
 ## Download MS MARCO passage v1 and profile it
 labels: data, phase-1
